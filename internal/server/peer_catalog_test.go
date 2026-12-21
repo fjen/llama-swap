@@ -6,8 +6,10 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/mostlygeek/llama-swap/internal/config"
+	"github.com/mostlygeek/llama-swap/internal/router"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -79,6 +81,48 @@ peers:
 	s.ServeHTTP(w, httptest.NewRequest(http.MethodGet, "/api/peers", nil))
 	require.Equal(t, http.StatusOK, w.Code)
 	assert.JSONEq(t, `[{"id":"kitchen","models":2}]`, w.Body.String())
+}
+
+func TestServer_ModelStatus_PeerState(t *testing.T) {
+	cfg, err := config.LoadConfigFromReader(strings.NewReader(`
+peers:
+  kitchen:
+    proxy: http://kitchen.invalid
+    models: [qwen, loading, plain]
+`))
+	require.NoError(t, err)
+
+	peer := newStubRouter(nil, "")
+	progress := 0.5
+	readySince := time.Now().Add(-5 * time.Second)
+	peer.peerStatuses = map[string]map[string]router.PeerModelStatus{
+		"kitchen": {
+			"qwen":    {State: "ready", ReadySince: readySince},
+			"loading": {State: "starting", LoadingProgress: &progress, LoadingMessage: "loading tensors"},
+		},
+	}
+	s := newTestServerWithConfig(cfg, newStubRouter(nil, ""), peer)
+
+	statuses := make(map[string]apiModel)
+	for _, m := range s.modelStatus() {
+		statuses[m.Id] = m
+	}
+
+	qwen := statuses["kitchen/qwen"]
+	assert.Equal(t, "ready", qwen.State)
+	assert.NotEmpty(t, qwen.ReadySince)
+	assert.Greater(t, qwen.UptimeMs, int64(0))
+
+	loading := statuses["kitchen/loading"]
+	assert.Equal(t, "starting", loading.State)
+	require.NotNil(t, loading.LoadingProgress)
+	assert.Equal(t, 0.5, *loading.LoadingProgress)
+	assert.Equal(t, "loading tensors", loading.LoadingMessage)
+
+	plain := statuses["kitchen/plain"]
+	assert.Equal(t, "unknown", plain.State, "peers without status report unknown")
+	assert.Empty(t, plain.ReadySince)
+	assert.Nil(t, plain.LoadingProgress)
 }
 
 func TestServer_PeerCatalogPropagatesReasoning(t *testing.T) {

@@ -45,6 +45,13 @@ export function onToggleLoad(m: Model): void {
   }
 }
 
+// hasModelStatus reports whether the model has a known lifecycle state.
+// Local models always do; peer models only when their llama-swap peer
+// reports it over the event stream.
+export function hasModelStatus(m: Model | undefined): boolean {
+  return m !== undefined && m.state !== "unknown";
+}
+
 // loadingPercent is the reported loading progress as a whole percentage, or
 // undefined when the model is not starting or its upstream reports none. It
 // rounds down so a load that is not finished never shows 100%.

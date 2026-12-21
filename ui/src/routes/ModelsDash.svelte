@@ -16,7 +16,7 @@
     setActiveProfile,
     pendingProfileSwitch,
   } from "../stores/api";
-  import { loadingMessage, loadingPercent, statusDotColor } from "../stores/modelLoad";
+  import { hasModelStatus, loadingMessage, loadingPercent, statusDotColor } from "../stores/modelLoad";
   import {
     showUnlistedModels as showUnlisted,
     showCapabilityTags,
@@ -163,7 +163,8 @@
   }
 
   let readyCount = $derived($models.filter((m) => m.state === "ready").length);
-  let anyReady = $derived(readyCount > 0);
+  // Unload All only stops local processes; peer models stay loaded.
+  let anyLocalReady = $derived($models.some((m) => !m.peerID && m.state === "ready"));
 
   async function handleUnloadAll(): Promise<void> {
     unloadingAll = true;
@@ -208,11 +209,12 @@
   {@const percent = loadingPercent(model)}
   {@const message = loadingMessage(model)}
   {@const locked = $pausedModels[model.id] === true}
+  {@const hasStatus = !model.peerID || hasModelStatus(model)}
   <div class={`relative flex items-center gap-3 py-2.5 pr-3 sm:pr-4 ${indented ? "pl-9 sm:pl-10" : "pl-3 sm:pl-4"} ${locked ? "bg-warning/10" : "hover:bg-muted/50"}`}>
     {#if locked}
       <span class="bg-warning absolute inset-y-1 left-0 w-0.5 rounded-full" aria-hidden="true"></span>
     {/if}
-    {#if !model.peerID}
+    {#if hasStatus}
       <span class={`size-2.5 shrink-0 rounded-full ${statusDotColor(model)}`}></span>
     {/if}
     <a
@@ -246,9 +248,11 @@
         </div>
       {/if}
     {/if}
-    <span class="text-muted-foreground text-xs uppercase tracking-wide">
-      {model.state}{#if percent !== undefined}&nbsp;<span class="tabular-nums">{percent}%</span>{/if}
-    </span>
+    {#if hasStatus}
+      <span class="text-muted-foreground text-xs uppercase tracking-wide">
+        {model.state}{#if percent !== undefined}&nbsp;<span class="tabular-nums">{percent}%</span>{/if}
+      </span>
+    {/if}
     {#if model.unlisted}
       <Tag class="px-1.5 text-[0.625rem] uppercase">unlisted</Tag>
     {/if}
@@ -471,7 +475,7 @@
             {#each mappings as [modelID, target] (modelID)}
               {@const targetModel = target ? findModel(target) : undefined}
               <div class="hover:bg-muted/50 flex items-center gap-3 px-3 py-2.5 sm:px-4 has-[>button]:py-1.5">
-                {#if targetModel && !targetModel.peerID}
+                {#if targetModel && (!targetModel.peerID || hasModelStatus(targetModel))}
                   <span class={`size-2.5 shrink-0 rounded-full ${statusDotColor(targetModel)}`} role="img" aria-label={`Model ${targetModel.state}`}></span>
                 {/if}
                 <span class="max-w-[45%] truncate text-sm font-medium">{modelID}</span>
@@ -574,7 +578,7 @@
             size="sm"
             class="flex-1 sm:flex-none"
             onclick={handleUnloadAll}
-            disabled={!anyReady || unloadingAll}
+            disabled={!anyLocalReady || unloadingAll}
           >
             {#if unloadingAll}
               <Loader2 class="size-3.5 animate-spin" />

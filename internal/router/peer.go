@@ -43,6 +43,9 @@ type peerMember struct {
 	// catalog loop; concurrent callers share it. Guarded by refreshMu.
 	refreshMu sync.Mutex
 	pending   *catalogRefresh
+	// statusOnce starts the llama-swap status stream watcher once, even when
+	// later catalog refreshes still identify the peer as llama-swap.
+	statusOnce sync.Once
 }
 
 type Peer struct {
@@ -53,6 +56,10 @@ type Peer struct {
 
 	catalogMu     sync.Mutex
 	catalogStatus map[string]*PeerCatalogStatus
+	// statusMu guards peerStatuses, the last model states each llama-swap
+	// peer reported over its event stream.
+	statusMu     sync.RWMutex
+	peerStatuses map[string]map[string]PeerModelStatus
 	// minManualRefresh is how soon after a catalog fetch a manual refresh
 	// may fetch again. Sooner requests get the last fetch's result.
 	minManualRefresh time.Duration
@@ -188,12 +195,13 @@ func NewPeer(cfg config.Config, logger *logmon.Monitor) (*Peer, error) {
 	shutdownCtx, shutdownFn := context.WithCancel(context.Background())
 
 	r := &Peer{
-		cfg:         cfg,
-		logger:      logger,
-		byID:        byID,
-		members:     members,
-		shutdownCtx: shutdownCtx,
-		shutdownFn:  shutdownFn,
+		cfg:          cfg,
+		logger:       logger,
+		byID:         byID,
+		members:      members,
+		peerStatuses: make(map[string]map[string]PeerModelStatus),
+		shutdownCtx:  shutdownCtx,
+		shutdownFn:   shutdownFn,
 
 		minManualRefresh: peerCatalogMinManualRefresh,
 	}

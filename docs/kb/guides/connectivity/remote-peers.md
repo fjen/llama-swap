@@ -4,7 +4,7 @@ summary: Expose models from another llama-swap host or API provider, listed by h
 category: guides
 tags: [peers, remote, networking, discovery, catalog]
 config_keys: [peers, peers.*.proxy, peers.*.apiKey, peers.*.models, peers.*.catalog, peers.*.catalog.path, peers.*.catalog.refresh, peers.*.catalog.limit, peers.*.catalog.transitive]
-updated: 2026-11-21
+updated: 2026-12-23
 ---
 
 # Route to remote peers
@@ -63,6 +63,24 @@ peers:
   aliases. Those are skipped unless `catalog.transitive: true`, so two hosts
   that peer with each other do not loop.
 
+## Model status
+
+Peer models from another llama-swap show their live state (`stopped`, `starting`,
+`ready`, `stopping`, `shutdown`) in the sidebar and on the Models page, with
+loading progress and loading message while starting. This is read from the
+peer's `GET /api/events` stream, so the peer's `apiKey` needs the `operator`
+grant on the peer:
+
+```yaml
+peers:
+  sippy:
+    proxy: http://sippy:8080
+    apiKey: ${env.SIPPY_OPERATOR_KEY}
+    models: [gemma-4-12B]
+```
+
+Peers that are not llama-swap have no status to report and show none.
+
 ## What goes wrong
 
 - **A model is missing.** Check `GET /api/peers`: it shows when each catalog
@@ -78,6 +96,9 @@ peers:
 - **Peer offline.** The last good list is kept and cached in the store, so
   discovered models still route after a restart; requests fail only when they
   reach the peer.
+- **A peer model has no status.** The peer's key may lack `operator` (its
+  `/api/events` returns 403), the peer may not be llama-swap, or it is offline.
+  Status is best-effort: the model still routes, but its state stays unknown.
 - **Selectors and profile pins** can name `kitchen/some-model` before it has
   been discovered. If the model never shows up, the request fails like any
   unknown model.

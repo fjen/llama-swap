@@ -1,7 +1,7 @@
 <script lang="ts">
   import { params } from "svelte-spa-router";
   import { models, pausedModels } from "../stores/api";
-  import { loadingMessage, loadingPercent, statusDotColor } from "../stores/modelLoad";
+  import { hasModelStatus, loadingMessage, loadingPercent, statusDotColor } from "../stores/modelLoad";
   import type { Model } from "../lib/types";
   import ModelLoadButton from "../components/ModelLoadButton.svelte";
   import ModelLockButton from "../components/ModelLockButton.svelte";
@@ -84,7 +84,9 @@
               {#if hasName}
                 <CopyableId value={model.id} class="-ml-1 font-mono text-xs" />
               {/if}
-              <span class="text-xs uppercase tracking-wide">{model.state}</span>
+              {#if hasModelStatus(model)}
+                <span class="text-xs uppercase tracking-wide">{model.state}</span>
+              {/if}
               {#if percent !== undefined}
                 <span class="text-xs tabular-nums">{percent}%</span>
               {/if}
@@ -128,17 +130,19 @@
         {/if}
       </Card.Header>
       <!-- Load status bar; the state text in the header carries it for screen readers. -->
-      {#if percent !== undefined}
-        <!-- The upstream reports progress, so fill the bar to it instead of pulsing. -->
-        <div aria-hidden="true" class="bg-muted h-1 w-full shrink-0">
-          <div class="bg-warning h-full transition-[width] duration-500" style:width="{percent}%"></div>
-        </div>
-      {:else}
-        <div
-          aria-hidden="true"
-          class={`h-1 w-full shrink-0 transition-colors ${statusDotColor(model)}`}
-          class:animate-pulse={model.state === "starting" || model.state === "stopping"}
-        ></div>
+      {#if hasModelStatus(model)}
+        {#if percent !== undefined}
+          <!-- The upstream reports progress, so fill the bar to it instead of pulsing. -->
+          <div aria-hidden="true" class="bg-muted h-1 w-full shrink-0">
+            <div class="bg-warning h-full transition-[width] duration-500" style:width="{percent}%"></div>
+          </div>
+        {:else}
+          <div
+            aria-hidden="true"
+            class={`h-1 w-full shrink-0 transition-colors ${statusDotColor(model)}`}
+            class:animate-pulse={model.state === "starting" || model.state === "stopping"}
+          ></div>
+        {/if}
       {/if}
     </Card.Root>
 

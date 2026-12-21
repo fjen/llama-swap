@@ -13,6 +13,7 @@ const ProcessLoadingEventID = 0x0A
 const InferencePausedEventID = 0x0B
 const UpstreamDetectedEventID = 0x0C
 const PeerCatalogChangedEventID = 0x0D
+const PeerStatusChangedEventID = 0x0E
 
 // ProcessStateChangeEvent is emitted whenever a process transitions between
 // lifecycle states. States are carried as strings so this package stays a leaf
@@ -129,4 +130,14 @@ type PeerCatalogChangedEvent struct {
 
 func (e PeerCatalogChangedEvent) Type() uint32 {
 	return PeerCatalogChangedEventID
+}
+
+// PeerStatusChangedEvent is emitted when a llama-swap peer reports a
+// different state or loading progress for its models.
+type PeerStatusChangedEvent struct {
+	PeerID string
+}
+
+func (e PeerStatusChangedEvent) Type() uint32 {
+	return PeerStatusChangedEventID
 }

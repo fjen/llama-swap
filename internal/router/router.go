@@ -50,6 +50,11 @@ type PeerRouter interface {
 	// It reports false without fetching when the peer has no model
 	// discovery, and returns ErrPeerNotFound for an unknown peer.
 	RefreshCatalog(ctx context.Context, peerID string) (bool, error)
+
+	// ModelStatus returns the latest state a llama-swap peer reported for
+	// one of its models over its event stream. ok is false for peers that
+	// do not report status or before the first status event arrives.
+	ModelStatus(peerID, modelID string) (PeerModelStatus, bool)
 }
 
 // LocalRouter is a Router backed by local processes whose state can be

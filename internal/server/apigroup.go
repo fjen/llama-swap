@@ -186,12 +186,29 @@ func (s *Server) modelStatus() []apiModel {
 
 	for peerID := range s.cfg.Peers {
 		for _, modelID := range s.cfg.PeerModelIDs(peerID) {
-			m := apiModel{Id: config.PeerModelFQN(peerID, modelID), PeerID: peerID}
+			m := apiModel{
+				Id:     config.PeerModelFQN(peerID, modelID),
+				PeerID: peerID,
+				// Peers that are not llama-swap, or whose key cannot read
+				// their event stream, report no state.
+				State: "unknown",
+			}
 			if record, ok := s.cfg.PeerModelRecord(peerID, modelID); ok {
 				m.Name, _ = record["name"].(string)
 				m.Description, _ = record["description"].(string)
 				if n, ok := record["context_length"].(float64); ok {
 					m.ContextLength = int(n)
+				}
+			}
+			if st, ok := s.peer.ModelStatus(peerID, modelID); ok {
+				m.State = st.State
+				if st.State == string(process.StateReady) && !st.ReadySince.IsZero() {
+					m.ReadySince = st.ReadySince.UTC().Format(time.RFC3339)
+					m.UptimeMs = max(1, time.Since(st.ReadySince).Milliseconds())
+				}
+				if st.State == string(process.StateStarting) {
+					m.LoadingProgress = st.LoadingProgress
+					m.LoadingMessage = st.LoadingMessage
 				}
 			}
 			models = append(models, m)
@@ -602,6 +619,10 @@ const (
 // were dropped because the send buffer was full.
 const sendDropReportInterval = 5 * time.Second
 
+// sseKeepAliveInterval writes an SSE comment when no event is queued so idle
+// streams survive proxies and the peer status reader can notice a dead stream.
+const sseKeepAliveInterval = 15 * time.Second
+
 type messageEnvelope struct {
 	Type messageType `json:"type"`
 	Data string      `json:"data"`
@@ -669,12 +690,20 @@ func (s *Server) serveSSE(w http.ResponseWriter, r *http.Request, name string, s
 
 	defer setup(send)()
 
+	keepAlive := time.NewTicker(sseKeepAliveInterval)
+	defer keepAlive.Stop()
+
 	for {
 		select {
 		case <-ctx.Done():
 			return
 		case <-s.shutdownCtx.Done():
 			return
+		case <-keepAlive.C:
+			if _, err := fmt.Fprint(w, ": keepalive\n\n"); err != nil {
+				return
+			}
+			flusher.Flush()
 		case msg := <-sendBuffer:
 			data, err := json.Marshal(msg)
 			if err != nil {
@@ -753,6 +782,7 @@ func (s *Server) handleAPIEvents(w http.ResponseWriter, r *http.Request) {
 			event.On(func(e swaputil.ModelCapabilitiesChangedEvent) { sendModels() }),
 			event.On(func(e swaputil.ConfigFileChangedEvent) { sendModels() }),
 			event.On(func(e swaputil.PeerCatalogChangedEvent) { sendModels() }),
+			event.On(func(e swaputil.PeerStatusChangedEvent) { sendModels() }),
 			event.On(func(e swaputil.ProfileChangedEvent) {
 				sendProfile()
 				sendModels()

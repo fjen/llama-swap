@@ -38,6 +38,7 @@ type stubRouter struct {
 	running       map[string]process.ProcessState
 	readySince    map[string]time.Time
 	loading       map[string]*process.LoadingProgress
+	peerStatuses  map[string]map[string]router.PeerModelStatus
 	unloadCalls   atomic.Int32
 	unloadModels  []string
 	unloadTimeout time.Duration
@@ -59,6 +60,13 @@ func (s *stubRouter) Handles(model string) bool                 { return s.model
 func (s *stubRouter) CatalogStatus() []router.PeerCatalogStatus { return nil }
 func (s *stubRouter) RefreshCatalog(context.Context, string) (bool, error) {
 	return false, nil
+}
+func (s *stubRouter) ModelStatus(peerID, modelID string) (router.PeerModelStatus, bool) {
+	if s.peerStatuses == nil {
+		return router.PeerModelStatus{}, false
+	}
+	st, ok := s.peerStatuses[peerID][modelID]
+	return st, ok
 }
 func (s *stubRouter) Shutdown(_ time.Duration) error { s.shutdownCalls.Add(1); return nil }
 func (s *stubRouter) ServeHTTP(w http.ResponseWriter, r *http.Request) {

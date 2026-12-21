@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { loadingMessage, loadingPercent } from "./modelLoad";
+import { hasModelStatus, loadingMessage, loadingPercent } from "./modelLoad";
 import type { Model } from "../lib/types";
 
 function model(fields: Partial<Model>): Model {
@@ -18,6 +18,15 @@ describe("loadingPercent", () => {
     expect(loadingPercent(model({ state: "starting" }))).toBeUndefined();
     expect(loadingPercent(model({ state: "ready", loadingProgress: 1 }))).toBeUndefined();
     expect(loadingPercent(undefined)).toBeUndefined();
+  });
+});
+
+describe("hasModelStatus", () => {
+  it("treats unknown and missing state as unavailable", () => {
+    expect(hasModelStatus(model({ state: "unknown" }))).toBe(false);
+    expect(hasModelStatus(undefined)).toBe(false);
+    expect(hasModelStatus(model({ state: "stopped" }))).toBe(true);
+    expect(hasModelStatus(model({ state: "starting" }))).toBe(true);
   });
 });
 

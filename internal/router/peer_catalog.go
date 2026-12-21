@@ -300,9 +300,16 @@ func (r *Peer) fetchCatalog(member *peerMember, peer config.PeerConfig) ([]byte,
 // and publishes them to the config's peer index. It reports whether the
 // routable models changed.
 func (r *Peer) applyCatalog(peerID string, peer config.PeerConfig, body []byte, source string, fetchedAt time.Time) (bool, error) {
-	records, err := parsePeerCatalog(body, peer.Catalog.Transitive)
+	records, llamaSwap, err := parsePeerCatalog(body, peer.Catalog.Transitive)
 	if err != nil {
 		return false, err
+	}
+	// An empty catalog cannot identify the server. A peer with literal models
+	// may still be llama-swap with every model unlisted, so probe /api/events.
+	if llamaSwap || (len(records) == 0 && len(peer.LiteralModels()) > 0) {
+		if member := r.byID[peerID]; member != nil {
+			r.startStatusWatch(member, peer)
+		}
 	}
 
 	ids := make([]string, 0, len(records))
@@ -324,6 +331,7 @@ func (r *Peer) applyCatalog(peerID string, peer config.PeerConfig, body []byte, 
 	}
 
 	dropped, changed := r.cfg.SetDiscoveredPeerModels(peerID, models)
+	r.refreshPeerSelectorStatuses(peerID)
 
 	r.catalogMu.Lock()
 	status := r.catalogStatus[peerID]
@@ -348,22 +356,27 @@ func (r *Peer) applyCatalog(peerID string, peer config.PeerConfig, body []byte, 
 }
 
 // parsePeerCatalog reads an OpenAI style model list, {"data":[{"id":...}]},
-// and returns each record by ID. Unless transitive is set, it skips entries a
-// llama-swap peer proxies from its own peers and its aliases, which would
-// otherwise chain names, or loop when two instances peer with each other.
-func parsePeerCatalog(body []byte, transitive bool) (map[string]map[string]any, error) {
+// and returns each record by ID and whether any record was written by
+// llama-swap. Unless transitive is set, it skips entries a llama-swap peer
+// proxies from its own peers and its aliases, which would otherwise chain
+// names, or loop when two instances peer with each other.
+func parsePeerCatalog(body []byte, transitive bool) (map[string]map[string]any, bool, error) {
 	var list struct {
 		Data []map[string]any `json:"data"`
 	}
 	if err := json.Unmarshal(body, &list); err != nil {
-		return nil, fmt.Errorf("parsing model list: %w", err)
+		return nil, false, fmt.Errorf("parsing model list: %w", err)
 	}
 	if list.Data == nil {
-		return nil, errors.New("parsing model list: no data array")
+		return nil, false, errors.New("parsing model list: no data array")
 	}
 
 	records := make(map[string]map[string]any, len(list.Data))
+	llamaSwap := false
 	for _, record := range list.Data {
+		if !llamaSwap && isLlamaSwapRecord(record) {
+			llamaSwap = true
+		}
 		id, _ := record["id"].(string)
 		if id == "" {
 			continue
@@ -378,7 +391,20 @@ func parsePeerCatalog(body []byte, transitive bool) (map[string]map[string]any, 
 			records[id] = record
 		}
 	}
-	return records, nil
+	return records, llamaSwap, nil
+}
+
+// isLlamaSwapRecord reports whether a /v1/models entry was written by
+// llama-swap. Its records carry meta.llamaswap and identify llama-swap as
+// owned_by.
+func isLlamaSwapRecord(record map[string]any) bool {
+	if meta, ok := record["meta"].(map[string]any); ok {
+		if _, ok := meta["llamaswap"].(map[string]any); ok {
+			return true
+		}
+	}
+	ownedBy, _ := record["owned_by"].(string)
+	return ownedBy == "llama-swap"
 }
 
 // llamaSwapEntryType returns meta.llamaswap.type from a llama-swap model

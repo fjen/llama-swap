@@ -85,6 +85,10 @@ func newCatalogPeer(t *testing.T, body string) *catalogPeer {
 			io.WriteString(w, body)
 			return
 		}
+		if r.URL.Path == "/api/events" {
+			w.WriteHeader(http.StatusNotFound)
+			return
+		}
 		b, _ := io.ReadAll(r.Body)
 		w.Write(b)
 	}))
@@ -412,6 +416,10 @@ func TestPeer_RefreshCatalogCoalesces(t *testing.T) {
 	var hold atomic.Bool
 	gate := make(chan struct{})
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/api/events" {
+			w.WriteHeader(http.StatusNotFound)
+			return
+		}
 		fetches.Add(1)
 		if hold.Load() {
 			<-gate
