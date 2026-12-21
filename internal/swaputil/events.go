@@ -132,8 +132,8 @@ func (e PeerCatalogChangedEvent) Type() uint32 {
 	return PeerCatalogChangedEventID
 }
 
-// PeerStatusChangedEvent is emitted when a llama-swap peer reports a
-// different state or loading progress for its models.
+// PeerStatusChangedEvent is emitted when a peer reports a different state or
+// loading progress for its models.
 type PeerStatusChangedEvent struct {
 	PeerID string
 }

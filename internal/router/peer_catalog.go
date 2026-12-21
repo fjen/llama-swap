@@ -10,6 +10,7 @@ import (
 	"io"
 	"net/http"
 	"sort"
+	"strings"
 	"time"
 
 	"github.com/mostlygeek/llama-swap/internal/config"
@@ -300,15 +301,18 @@ func (r *Peer) fetchCatalog(member *peerMember, peer config.PeerConfig) ([]byte,
 // and publishes them to the config's peer index. It reports whether the
 // routable models changed.
 func (r *Peer) applyCatalog(peerID string, peer config.PeerConfig, body []byte, source string, fetchedAt time.Time) (bool, error) {
-	records, llamaSwap, err := parsePeerCatalog(body, peer.Catalog.Transitive)
+	records, statusSource, err := parsePeerCatalog(body, peer.Catalog.Transitive)
 	if err != nil {
 		return false, err
 	}
 	// An empty catalog cannot identify the server. A peer with literal models
 	// may still be llama-swap with every model unlisted, so probe /api/events.
-	if llamaSwap || (len(records) == 0 && len(peer.LiteralModels()) > 0) {
+	if statusSource == peerStatusSourceNone && len(records) == 0 && len(peer.LiteralModels()) > 0 {
+		statusSource = peerStatusSourceLlamaSwap
+	}
+	if statusSource != peerStatusSourceNone {
 		if member := r.byID[peerID]; member != nil {
-			r.startStatusWatch(member, peer)
+			r.startStatusWatch(member, peer, statusSource)
 		}
 	}
 
@@ -356,26 +360,32 @@ func (r *Peer) applyCatalog(peerID string, peer config.PeerConfig, body []byte, 
 }
 
 // parsePeerCatalog reads an OpenAI style model list, {"data":[{"id":...}]},
-// and returns each record by ID and whether any record was written by
-// llama-swap. Unless transitive is set, it skips entries a llama-swap peer
-// proxies from its own peers and its aliases, which would otherwise chain
-// names, or loop when two instances peer with each other.
-func parsePeerCatalog(body []byte, transitive bool) (map[string]map[string]any, bool, error) {
+// and returns each record by ID and the peer status source the records
+// identify. llama-swap wins over Radiance when both appear, because a
+// llama-swap peer can proxy Radiance models from its own peers. Unless
+// transitive is set, it skips entries a llama-swap peer proxies from its own
+// peers and its aliases, which would otherwise chain names, or loop when two
+// instances peer with each other.
+func parsePeerCatalog(body []byte, transitive bool) (map[string]map[string]any, peerStatusSource, error) {
 	var list struct {
 		Data []map[string]any `json:"data"`
 	}
 	if err := json.Unmarshal(body, &list); err != nil {
-		return nil, false, fmt.Errorf("parsing model list: %w", err)
+		return nil, peerStatusSourceNone, fmt.Errorf("parsing model list: %w", err)
 	}
 	if list.Data == nil {
-		return nil, false, errors.New("parsing model list: no data array")
+		return nil, peerStatusSourceNone, errors.New("parsing model list: no data array")
 	}
 
 	records := make(map[string]map[string]any, len(list.Data))
 	llamaSwap := false
+	radiance := false
 	for _, record := range list.Data {
 		if !llamaSwap && isLlamaSwapRecord(record) {
 			llamaSwap = true
+		}
+		if !radiance && isRadianceRecord(record) {
+			radiance = true
 		}
 		id, _ := record["id"].(string)
 		if id == "" {
@@ -391,7 +401,13 @@ func parsePeerCatalog(body []byte, transitive bool) (map[string]map[string]any, 
 			records[id] = record
 		}
 	}
-	return records, llamaSwap, nil
+	source := peerStatusSourceNone
+	if llamaSwap {
+		source = peerStatusSourceLlamaSwap
+	} else if radiance {
+		source = peerStatusSourceRadiance
+	}
+	return records, source, nil
 }
 
 // isLlamaSwapRecord reports whether a /v1/models entry was written by
@@ -405,6 +421,18 @@ func isLlamaSwapRecord(record map[string]any) bool {
 	}
 	ownedBy, _ := record["owned_by"].(string)
 	return ownedBy == "llama-swap"
+}
+
+// isRadianceRecord reports whether a /v1/models entry came from Radiance's
+// fleet model list. Its cards identify Radiance as owned_by and carry a state;
+// single-model Radiance cards omit state and cannot report status.
+func isRadianceRecord(record map[string]any) bool {
+	ownedBy, _ := record["owned_by"].(string)
+	if !strings.EqualFold(ownedBy, "radiance") {
+		return false
+	}
+	_, ok := record["state"].(string)
+	return ok
 }
 
 // llamaSwapEntryType returns meta.llamaswap.type from a llama-swap model

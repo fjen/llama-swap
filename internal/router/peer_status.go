@@ -23,16 +23,25 @@ const (
 	// additional per-model status fields on top of maxPeerCatalogBytes.
 	maxPeerStatusLineBytes = 16_000_000
 
-	peerStatusStreamMinBackoff = time.Second
-	peerStatusStreamMaxBackoff = 30 * time.Second
+	peerStatusMinBackoff = time.Second
+	peerStatusMaxBackoff = 30 * time.Second
 
 	// Only enforce an idle timeout after a peer sends an SSE keepalive comment,
 	// so older peers without keepalives are not disconnected periodically.
 	peerStatusIdleTimeout = time.Minute
 )
 
-// PeerModelStatus is the latest state a llama-swap peer reported for one of
-// its models over /api/events.
+// peerStatusSource identifies how a peer reports model state. A peer runs one
+// server family, so catalog discovery picks one source for it.
+type peerStatusSource int
+
+const (
+	peerStatusSourceNone peerStatusSource = iota
+	peerStatusSourceLlamaSwap
+	peerStatusSourceRadiance
+)
+
+// PeerModelStatus is the latest state a peer reported for one of its models.
 type PeerModelStatus struct {
 	State           string
 	ReadySince      time.Time
@@ -44,16 +53,42 @@ type PeerModelStatus struct {
 	remoteReadySince string
 }
 
-// startStatusWatch starts the peer's status stream reader once. It is called
-// after a catalog fetch identifies the peer as llama-swap.
-func (r *Peer) startStatusWatch(member *peerMember, peer config.PeerConfig) {
+// startStatusWatch starts the peer's status watcher once. It is called after
+// a catalog fetch identifies the peer's status source.
+func (r *Peer) startStatusWatch(member *peerMember, peer config.PeerConfig, source peerStatusSource) {
 	member.statusOnce.Do(func() {
-		go r.watchStatus(member, peer)
+		switch source {
+		case peerStatusSourceLlamaSwap:
+			go r.watchStatus(member, peer)
+		case peerStatusSourceRadiance:
+			go r.pollRadianceStatus(member, peer)
+		}
 	})
 }
 
+// waitStatusRetry waits for the next attempt by either status watcher. The
+// delay is base after success and grows from backoff to peerStatusMaxBackoff
+// after failure. It reports false when the router shuts down while waiting.
+func (r *Peer) waitStatusRetry(base time.Duration, backoff *time.Duration, ok bool) bool {
+	next := base
+	if ok {
+		*backoff = base
+	} else {
+		next = *backoff
+		*backoff = min(*backoff*2, peerStatusMaxBackoff)
+	}
+	timer := time.NewTimer(next)
+	select {
+	case <-r.shutdownCtx.Done():
+		timer.Stop()
+		return false
+	case <-timer.C:
+		return true
+	}
+}
+
 func (r *Peer) watchStatus(member *peerMember, peer config.PeerConfig) {
-	backoff := peerStatusStreamMinBackoff
+	backoff := peerStatusMinBackoff
 	warnedOversized := false
 	for {
 		if r.shutdownCtx.Err() != nil {
@@ -76,20 +111,11 @@ func (r *Peer) watchStatus(member *peerMember, peer config.PeerConfig) {
 		if err != nil {
 			r.logger.Debugf("peer %s: status stream: %v", member.peerID, err)
 		}
-		next := peerStatusStreamMinBackoff
 		if delivered {
-			backoff = peerStatusStreamMinBackoff
 			warnedOversized = false
-		} else {
-			next = backoff
-			backoff = min(backoff*2, peerStatusStreamMaxBackoff)
 		}
-		timer := time.NewTimer(next)
-		select {
-		case <-r.shutdownCtx.Done():
-			timer.Stop()
+		if !r.waitStatusRetry(peerStatusMinBackoff, &backoff, delivered) {
 			return
-		case <-timer.C:
 		}
 	}
 }
@@ -187,9 +213,9 @@ type remoteModelStatus struct {
 	LoadingMessage  string   `json:"loadingMessage"`
 }
 
-// applyPeerStatusEvent replaces the peer's cached states with one modelStatus
-// event. Models missing from the event (or with no state) lose their status,
-// so a peer that drops a model does not keep reporting it.
+// applyPeerStatusEvent replaces the peer's cached states with one llama-swap
+// modelStatus event. Models missing from the event (or with no state) lose
+// status, so a peer that drops a model does not keep reporting it.
 func (r *Peer) applyPeerStatusEvent(peerID, data string) error {
 	var remote []remoteModelStatus
 	if err := json.Unmarshal([]byte(data), &remote); err != nil {
@@ -355,7 +381,6 @@ func selectorPeerStatus(record map[string]any, statuses map[string]PeerModelStat
 	return PeerModelStatus{}, false
 }
 
-// ModelStatus returns the peer's last reported status for a remote model.
 func (r *Peer) ModelStatus(peerID, modelID string) (PeerModelStatus, bool) {
 	r.statusMu.RLock()
 	defer r.statusMu.RUnlock()

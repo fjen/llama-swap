@@ -43,8 +43,8 @@ type peerMember struct {
 	// catalog loop; concurrent callers share it. Guarded by refreshMu.
 	refreshMu sync.Mutex
 	pending   *catalogRefresh
-	// statusOnce starts the llama-swap status stream watcher once, even when
-	// later catalog refreshes still identify the peer as llama-swap.
+	// statusOnce starts the peer status watcher once, even when later catalog
+	// refreshes still identify the same source.
 	statusOnce sync.Once
 }
 
@@ -56,8 +56,8 @@ type Peer struct {
 
 	catalogMu     sync.Mutex
 	catalogStatus map[string]*PeerCatalogStatus
-	// statusMu guards peerStatuses, the last model states each llama-swap
-	// peer reported over its event stream.
+	// statusMu guards peerStatuses, the last model states each peer reported
+	// over its llama-swap event stream or Radiance model-list poll.
 	statusMu     sync.RWMutex
 	peerStatuses map[string]map[string]PeerModelStatus
 	// minManualRefresh is how soon after a catalog fetch a manual refresh

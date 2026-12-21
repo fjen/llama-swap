@@ -189,8 +189,9 @@ func (s *Server) modelStatus() []apiModel {
 			m := apiModel{
 				Id:     config.PeerModelFQN(peerID, modelID),
 				PeerID: peerID,
-				// Peers that are not llama-swap, or whose key cannot read
-				// their event stream, report no state.
+				// Peers report no state until their status source reports
+				// one: llama-swap over /api/events, Radiance by polling its
+				// model list.
 				State: "unknown",
 			}
 			if record, ok := s.cfg.PeerModelRecord(peerID, modelID); ok {

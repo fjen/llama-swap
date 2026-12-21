@@ -79,7 +79,28 @@ peers:
     models: [gemma-4-12B]
 ```
 
-Peers that are not llama-swap have no status to report and show none.
+Peer models from Radiance show the same state and loading progress. Radiance
+has no status stream, so llama-swap polls the peer's `/v1/models` list every few
+seconds. Any key that can read that list works, including a keyless remote
+Radiance:
+
+```yaml
+peers:
+  radiance:
+    proxy: http://radiance:8000
+    apiKey: ${env.RADIANCE_API_KEY}
+    models:
+      - add .*
+```
+
+Radiance maps `resident` to `ready`, `loading` to `starting`, `closing` to
+`stopping`, and `cold`, `failed`, and `parked` to `stopped`. Loading progress
+comes from `load_progress` byte counts while the model is reading its weights,
+and the loading message is the reported phase (`preparing`, `reading`, or
+`starting`).
+
+Peers that are neither llama-swap nor Radiance have no status to report and
+show none.
 
 ## What goes wrong
 
@@ -96,9 +117,11 @@ Peers that are not llama-swap have no status to report and show none.
 - **Peer offline.** The last good list is kept and cached in the store, so
   discovered models still route after a restart; requests fail only when they
   reach the peer.
-- **A peer model has no status.** The peer's key may lack `operator` (its
-  `/api/events` returns 403), the peer may not be llama-swap, or it is offline.
-  Status is best-effort: the model still routes, but its state stays unknown.
+- **A peer model has no status.** A llama-swap peer's key may lack `operator`
+  (its `/api/events` returns 403), a Radiance peer may be running in
+  single-model mode (its model list has no `state`), the peer may be another
+  server type, or it is offline. Status is best-effort: the model still routes,
+  but its state stays unknown.
 - **Selectors and profile pins** can name `kitchen/some-model` before it has
   been discovered. If the model never shows up, the request fails like any
   unknown model.

@@ -46,8 +46,8 @@ export function onToggleLoad(m: Model): void {
 }
 
 // hasModelStatus reports whether the model has a known lifecycle state.
-// Local models always do; peer models only when their llama-swap peer
-// reports it over the event stream.
+// Local models always do; peer models only when their status source reports
+// one: llama-swap over /api/events or Radiance by polling /v1/models.
 export function hasModelStatus(m: Model | undefined): boolean {
   return m !== undefined && m.state !== "unknown";
 }

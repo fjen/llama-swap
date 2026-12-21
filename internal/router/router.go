@@ -51,9 +51,10 @@ type PeerRouter interface {
 	// discovery, and returns ErrPeerNotFound for an unknown peer.
 	RefreshCatalog(ctx context.Context, peerID string) (bool, error)
 
-	// ModelStatus returns the latest state a llama-swap peer reported for
-	// one of its models over its event stream. ok is false for peers that
-	// do not report status or before the first status event arrives.
+	// ModelStatus returns the latest state a peer reported for one of its
+	// models, from a llama-swap event stream or a Radiance model-list poll.
+	// ok is false for peers that do not report status or before the first
+	// report arrives.
 	ModelStatus(peerID, modelID string) (PeerModelStatus, bool)
 }
 
