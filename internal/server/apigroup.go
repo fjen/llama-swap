@@ -197,12 +197,10 @@ func (s *Server) modelStatus() []apiModel {
 			if record, ok := s.cfg.PeerModelRecord(peerID, modelID); ok {
 				m.Name, _ = record["name"].(string)
 				m.Description, _ = record["description"].(string)
-				if n, ok := record["context_length"].(float64); ok {
-					m.ContextLength = int(n)
+				if n := peerRecordContextLength(record); n > 0 {
+					m.ContextLength = n
 				}
-				if caps, ok := record["capabilities"].(map[string]any); ok {
-					m.Capabilities = peerCapabilityFlags(caps)
-				}
+				m.Capabilities = peerCapabilityFlags(record)
 				if arch, ok := record["architecture"].(map[string]any); ok {
 					m.Modalities = peerModalities(arch)
 				}
@@ -225,9 +223,17 @@ func (s *Server) modelStatus() []apiModel {
 	return models
 }
 
-// peerCapabilityFlags keeps the boolean capability flags a peer published.
-// Nested shapes such as Anthropic reasoning details are not UI badges.
-func peerCapabilityFlags(raw map[string]any) map[string]any {
+// peerCapabilityFlags keeps the canonical boolean capability flags a peer
+// published. Radiance capability names are mapped first; nested shapes such as
+// Anthropic reasoning details are not UI badges.
+func peerCapabilityFlags(record map[string]any) map[string]any {
+	raw, ok := record["capabilities"].(map[string]any)
+	if !ok {
+		return nil
+	}
+	if ownedBy, _ := record["owned_by"].(string); strings.EqualFold(ownedBy, "radiance") {
+		return radianceCapabilityFlags(raw)
+	}
 	flags := make(map[string]any)
 	for key, value := range raw {
 		if supported, ok := value.(bool); ok && supported {

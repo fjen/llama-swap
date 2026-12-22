@@ -59,6 +59,10 @@ peers:
   `add .*`. Any `add` or `remove` rule turns model discovery on.
 - Peer models appear in `/v1/models` with the peer's name, description,
   context length and capabilities, and update without a restart.
+- Radiance reports context as `max_model_len` and uses names such as `tools`
+  and `image` for capabilities. llama-swap maps them to `context_length`,
+  `function_calling` and `vision`, so Radiance peer models show the same
+  context and capability badges as local models.
 - Peers that are themselves llama-swap list their own peers' models and
   aliases. Those are skipped unless `catalog.transitive: true`, so two hosts
   that peer with each other do not loop.

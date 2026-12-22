@@ -690,6 +690,9 @@ func peerCatalogRecord(fqn, peerID, modelID string, record map[string]any, creat
 		name = modelID
 	}
 	rec.Name = peerID + ": " + name
+	if rec.ContextLength == 0 {
+		rec.ContextLength = peerRecordContextLength(record)
+	}
 	if rec.ContextWindow == 0 {
 		rec.ContextWindow = rec.ContextLength
 	}
@@ -715,7 +718,83 @@ func peerCatalogRecord(fqn, peerID, modelID string, record map[string]any, creat
 	}
 	rec.Meta["llamaswap"] = llamaSwap
 	normalizePeerReasoning(&rec, record)
+	normalizeRadianceCapabilities(&rec, record)
 	return rec, true
+}
+
+// radianceCapabilityMap maps Radiance's capability names to the canonical
+// flags llama-swap reports in model listings and uses in the UI.
+var radianceCapabilityMap = map[string]string{
+	"tools":            "function_calling",
+	"image":            "vision",
+	"embedding":        "embeddings",
+	"image_generation": "image_generation",
+	"image_edit":       "image_to_image",
+	"decision":         "decisions",
+}
+
+func radianceCapabilityFlags(raw map[string]any) map[string]any {
+	flags := make(map[string]any)
+	for source, target := range radianceCapabilityMap {
+		if supported, ok := raw[source].(bool); ok && supported {
+			flags[target] = true
+		}
+	}
+	if len(flags) == 0 {
+		return nil
+	}
+	return flags
+}
+
+// normalizeRadianceCapabilities converts a Radiance card's capability object
+// into canonical flags while keeping reasoning shapes added by
+// normalizePeerReasoning.
+func normalizeRadianceCapabilities(rec *modelRecord, record map[string]any) {
+	if !strings.EqualFold(rec.OwnedBy, "radiance") {
+		return
+	}
+	raw, ok := record["capabilities"].(map[string]any)
+	if !ok {
+		return
+	}
+	caps := radianceCapabilityFlags(raw)
+	if caps == nil {
+		caps = make(map[string]any)
+	}
+	for key, value := range rec.Capabilities {
+		if _, fromRaw := raw[key]; fromRaw {
+			continue
+		}
+		caps[key] = value
+	}
+	if len(caps) == 0 {
+		rec.Capabilities = nil
+		return
+	}
+	rec.Capabilities = caps
+}
+
+// peerRecordContextLength returns the context length a peer published.
+// context_length wins when both fields are present so /v1/models and
+// modelStatus agree. Radiance reports max_model_len only.
+func peerRecordContextLength(record map[string]any) int {
+	for _, key := range []string{"context_length", "max_model_len"} {
+		switch n := record[key].(type) {
+		case float64:
+			if n > 0 {
+				return int(n)
+			}
+		case int:
+			if n > 0 {
+				return n
+			}
+		case int64:
+			if n > 0 {
+				return int(n)
+			}
+		}
+	}
+	return 0
 }
 
 // normalizePeerReasoning carries reasoning metadata across a discovered peer
