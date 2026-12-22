@@ -32,6 +32,16 @@ peers:
 			"context_length": float64(32768),
 			"owned_by":       "kitchen-owner",
 			"status":         map[string]any{"value": "loaded"},
+			"capabilities": map[string]any{
+				"vision":           true,
+				"function_calling": true,
+				"reranker":         false,
+				"nested":           map[string]any{"supported": true},
+			},
+			"architecture": map[string]any{
+				"input_modalities":  []any{"text", "image"},
+				"output_modalities": []any{"text"},
+			},
 			"meta": map[string]any{
 				"llamaswap": map[string]any{"type": "model", "modelID": "qwen", "family": "qwen"},
 			},
@@ -76,6 +86,10 @@ peers:
 	assert.Equal(t, "kitchen", status.PeerID)
 	assert.Equal(t, "Qwen 3", status.Name)
 	assert.Equal(t, 32768, status.ContextLength)
+	assert.Equal(t, map[string]any{"vision": true, "function_calling": true}, status.Capabilities)
+	require.NotNil(t, status.Modalities)
+	assert.Equal(t, []string{"text", "image"}, status.Modalities.In)
+	assert.Equal(t, []string{"text"}, status.Modalities.Out)
 
 	w = httptest.NewRecorder()
 	s.ServeHTTP(w, httptest.NewRequest(http.MethodGet, "/api/peers", nil))
